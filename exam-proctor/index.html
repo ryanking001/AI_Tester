@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>온라인 시험 감독 (프로토타입)</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1c2330; --sub: #5b6575; --line: #dde1e8;
+    --accent: #1f5fbf; --ok: #1a7f4b; --warn: #b45309; --bad: #c0352b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--sub); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 14px; }
+  .card h2 { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .num { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff;
+    font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .badge { margin-left: auto; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px;
+    background: #eef0f4; color: var(--sub); }
+  .badge.ok { background: #e3f4ea; color: var(--ok); }
+  .badge.bad { background: #fbe6e4; color: var(--bad); }
+  label { display: block; font-size: 13px; color: var(--sub); margin-bottom: 4px; }
+  input[type=text] { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; font: inherit; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 14px; color: var(--ink); }
+  button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 7px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); }
+  button.danger { background: var(--bad); border-color: var(--bad); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .hint { font-size: 13px; color: var(--sub); margin: 8px 0 0; }
+  .msg { font-size: 13px; margin: 8px 0 0; color: var(--bad); min-height: 1em; }
+  .previews { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; margin-top: 12px; }
+  video { width: 100%; background: #10141c; border-radius: 7px; aspect-ratio: 4/3; object-fit: cover; }
+  #screenPreview { aspect-ratio: 16/9; object-fit: contain; }
+  #status { position: sticky; top: 0; z-index: 5; display: none; align-items: center; gap: 14px;
+    background: #10141c; color: #fff; padding: 10px 20px; font-size: 14px; }
+  #status .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4d42; animation: blink 1.2s infinite; }
+  #status .grow { flex: 1; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #alarm { display: none; background: var(--bad); color: #fff; padding: 14px 20px; font-weight: 600; }
+  #alarm button { margin-left: 12px; background: #fff; color: var(--bad); border-color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--sub); font-weight: 600; font-size: 13px; }
+  #log { max-height: 220px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace;
+    background: #f7f8fa; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; white-space: pre-wrap; }
+  a.dl { color: var(--accent); font-weight: 600; }
+  @media (max-width: 640px) { .row, .previews { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div id="status">
+  <span class="dot"></span><strong>녹화 중</strong>
+  <span id="elapsed">00:00:00</span>
+  <span class="grow"></span>
+  <span id="sizes"></span>
+  <button class="ghost" id="btnOpenLms" type="button">LMS 다시 열기</button>
+  <button class="danger" id="btnFinish" type="button">시험 종료</button>
+</div>
+<div id="alarm"><span id="alarmText"></span><button id="btnRecover" type="button">다시 연결</button></div>
+
+<main>
+  <h1>온라인 시험 감독 <small style="font-weight:400;color:var(--sub);font-size:14px">프로토타입</small></h1>
+  <p class="lead">카메라와 전체 화면을 녹화한 상태에서 LMS를 새 탭으로 열어 응시합니다. 이 탭은 시험이 끝날 때까지 닫지 마세요.</p>
+
+  <section class="card" id="step1">
+    <h2><span class="num">1</span>응시자 확인</h2>
+    <div class="row">
+      <div><label for="sid">학번</label><input type="text" id="sid" autocomplete="off"></div>
+      <div><label for="sname">이름</label><input type="text" id="sname" autocomplete="off"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="consent">
+      <span>시험 감독을 위해 응시 중 얼굴 영상과 화면이 녹화·보관되는 것에 동의합니다. <em style="color:var(--sub)">(실제 운영 시 수집 항목·보관 기간·열람 권한 문구로 교체)</em></span></label>
+  </section>
+
+  <section class="card" id="step2">
+    <h2><span class="num">2</span>카메라 연결<span class="badge" id="camBadge">대기</span></h2>
+    <button id="btnCam" type="button">카메라 켜기</button>
+    <p class="msg" id="camMsg"></p>
+  </section>
+
+  <section class="card" id="step3">
+    <h2><span class="num">3</span>전체 화면 공유<span class="badge" id="scrBadge">대기</span></h2>
+    <button id="btnScr" type="button">화면 공유 시작</button>
+    <p class="hint">공유 창에서 반드시 <strong>전체 화면</strong>을 선택하세요. 탭이나 창 하나만 공유하면 거부됩니다.</p>
+    <p class="msg" id="scrMsg"></p>
+    <div class="previews">
+      <video id="camPreview" autoplay muted playsinline></video>
+      <video id="screenPreview" autoplay muted playsinline></video>
+    </div>
+  </section>
+
+  <section class="card" id="step4">
+    <h2><span class="num">4</span>시험 시작</h2>
+    <button id="btnStart" type="button" disabled>녹화 시작하고 LMS 열기</button>
+    <p class="hint">누르면 녹화가 시작되고 LMS가 새 탭으로 열립니다. LMS 로그인(MFA 포함)은 평소대로 하면 됩니다.</p>
+    <p class="msg" id="startMsg"></p>
+  </section>
+
+  <section class="card" id="result" style="display:none">
+    <h2>녹화 결과</h2>
+    <table>
+      <thead><tr><th>파일</th><th>크기</th><th>길이</th><th></th></tr></thead>
+      <tbody id="files"></tbody>
+    </table>
+    <p class="hint" id="summary"></p>
+  </section>
+
+  <section class="card">
+    <h2>이벤트 기록</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+// ───────────── 설정 ─────────────
+const CONFIG = {
+  lmsUrl: 'https://lms.ync.ac.kr/',
+  // 서버 업로드 주소. 비워두면 브라우저 메모리에 모았다가 종료 시 파일로 내려받습니다(테스트용).
+  // 채우면 조각마다 POST(multipart: session, kind, segment, seq, chunk)로 보냅니다.
+  uploadUrl: '',
+  chunkMs: 5000,            // 녹화 조각 길이
+  heartbeatMs: 5000,        // 백그라운드 탭 동작 확인용
+  cam:    { width: 320, height: 240, frameRate: 10, bitsPerSecond: 150_000 },
+  screen: { frameRate: 5, bitsPerSecond: 500_000 },
+};
+
+// 화면 공유가 안 되는 기기(스마트폰·태블릿)는 카메라만 녹화하는 모드로 동작합니다.
+const MOBILE = !navigator.mediaDevices?.getDisplayMedia || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+// ───────────── 상태 ─────────────
+const $ = id => document.getElementById(id);
+const state = {
+  sessionId: null, startedAt: null, running: false,
+  camStream: null, scrStream: null,
+  recorders: {},          // kind -> MediaRecorder
+  segments: [],           // {kind, idx, mime, chunks:[], bytes, startedAt, endedAt}
+  log: [], beats: [], maxGapMs: 0, maxChunkGapMs: 0, uploadFailures: 0, wakeLock: null,
+  timers: [],
+};
+
+function logEvent(type, detail = '') {
+  const now = Date.now();
+  const entry = { t: new Date(now).toISOString(), ms: state.startedAt ? now - state.startedAt : null, type, detail };
+  state.log.push(entry);
+  const el = $('log');
+  el.textContent += `${new Date(now).toLocaleTimeString('ko-KR', { hour12: false })}  ${type}${detail ? '  ' + detail : ''}\n`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function setBadge(id, text, cls) { const b = $(id); b.textContent = text; b.className = 'badge' + (cls ? ' ' + cls : ''); }
+function fmtBytes(n) { return n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+function fmtDur(ms) { const s = Math.floor(ms / 1000); return [s / 3600, (s % 3600) / 60, s % 60].map(v => String(Math.floor(v)).padStart(2, '0')).join(':'); }
+
+function refreshStartButton() {
+  const camOk = state.camStream && state.camStream.getVideoTracks()[0]?.readyState === 'live';
+  const scrOk = MOBILE || (state.scrStream && state.scrStream.getVideoTracks()[0]?.readyState === 'live');
+  const idOk = $('sid').value.trim() && $('sname').value.trim() && $('consent').checked;
+  $('btnStart').disabled = !(camOk && scrOk && idOk) || state.running;
+  const missing = [];
+  if (!$('sid').value.trim()) missing.push('학번');
+  if (!$('sname').value.trim()) missing.push('이름');
+  if (!$('consent').checked) missing.push('녹화 동의 체크');
+  if (!camOk) missing.push('카메라 연결');
+  if (!scrOk) missing.push('전체 화면 공유');
+  $('startMsg').textContent = (missing.length && !state.running) ? '아직 남은 항목: ' + missing.join(', ') : '';
+}
+['sid', 'sname'].forEach(id => $(id).addEventListener('input', refreshStartButton));
+$('consent').addEventListener('change', refreshStartButton);
+
+// ───────────── 카메라 ─────────────
+async function connectCamera() {
+  $('camMsg').textContent = '';
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: CONFIG.cam.width }, height: { ideal: CONFIG.cam.height }, frameRate: { ideal: CONFIG.cam.frameRate }, facingMode: 'user' },
+      audio: false,
+    });
+    state.camStream = s;
+    $('camPreview').srcObject = s;
+    setBadge('camBadge', '연결됨', 'ok');
+    const track = s.getVideoTracks()[0];
+    logEvent('camera_connected', track.label);
+    track.addEventListener('ended', () => onTrackLost('cam'));
+    track.addEventListener('mute', () => logEvent('camera_muted'));
+    track.addEventListener('unmute', () => logEvent('camera_unmuted'));
+    if (state.running) startRecorder('cam', s);
+    return true;
+  } catch (e) {
+    setBadge('camBadge', '실패', 'bad');
+    $('camMsg').textContent = '카메라를 사용할 수 없습니다: ' + e.name + ' — 브라우저 주소창의 카메라 권한을 확인하세요.';
+    logEvent('camera_error', e.name);
+    return false;
+  } finally { refreshStartButton(); }
+}
+
+// ───────────── 화면 공유 ─────────────
+async function connectScreen() {
+  $('scrMsg').textContent = '';
+  if (!navigator.mediaDevices.getDisplayMedia) {
+    $('scrMsg').textContent = '이 브라우저는 화면 공유를 지원하지 않습니다. PC의 Chrome 또는 Edge에서 접속하세요.';
+    return false;
+  }
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'monitor', frameRate: { ideal: CONFIG.screen.frameRate, max: CONFIG.screen.frameRate } },
+      audio: false,
+      monitorTypeSurfaces: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude',
+    });
+    const track = s.getVideoTracks()[0];
+    const surface = track.getSettings().displaySurface;
+    // Chrome/Edge는 displaySurface를 알려줍니다. 'monitor'가 아니면(탭·창 공유) 거부합니다.
+    if (surface && surface !== 'monitor') {
+      s.getTracks().forEach(t => t.stop());
+      setBadge('scrBadge', '거부됨', 'bad');
+      $('scrMsg').textContent = '전체 화면이 아닌 "' + surface + '" 공유는 허용되지 않습니다. 다시 눌러 전체 화면을 선택하세요.';
+      logEvent('screen_rejected', surface);
+      return false;
+    }
+    state.scrStream = s;
+    $('screenPreview').srcObject = s;
+    setBadge('scrBadge', '공유 중', 'ok');
+    logEvent('screen_connected', (surface || 'surface 미확인') + ' / ' + track.label);
+    track.addEventListener('ended', () => onTrackLost('screen'));
+    if (state.running) startRecorder('screen', s);
+    return true;
+  } catch (e) {
+    setBadge('scrBadge', '실패', 'bad');
+    $('scrMsg').textContent = '화면 공유가 취소되었거나 실패했습니다: ' + e.name;
+    logEvent('screen_error', e.name);
+    return false;
+  } finally { refreshStartButton(); }
+}
+
+// ───────────── 녹화 ─────────────
+function pickMime() {
+  const c = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+  return c.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function startRecorder(kind, stream) {
+  const mime = pickMime();
+  const idx = state.segments.filter(s => s.kind === kind).length + 1;
+  const seg = { kind, idx, mime, chunks: [], bytes: 0, seq: 0, startedAt: Date.now(), endedAt: null };
+  state.segments.push(seg);
+  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: CONFIG[kind].bitsPerSecond });
+  rec.ondataavailable = ev => { if (ev.data && ev.data.size) handleChunk(seg, ev.data); };
+  rec.onerror = ev => logEvent('recorder_error', kind + ' ' + (ev.error?.name || ''));
+  rec.onstop = () => { seg.endedAt = Date.now(); logEvent('recorder_stopped', `${kind}#${idx} ${fmtBytes(seg.bytes)}`); };
+  rec.start(CONFIG.chunkMs);
+  state.recorders[kind] = rec;
+  logEvent('recorder_started', `${kind}#${idx} ${mime}`);
+}
+
+async function handleChunk(seg, blob) {
+  const seq = seg.seq++;
+  seg.bytes += blob.size;
+  // 조각이 제때 안 오면 그 사이 녹화가 멈췄다는 뜻입니다(스마트폰에서 탭이 뒤로 갔을 때 확인용).
+  const now = Date.now();
+  if (seg.lastChunkAt) {
+    const gap = now - seg.lastChunkAt;
+    if (gap > state.maxChunkGapMs) state.maxChunkGapMs = gap;
+    if (gap > CONFIG.chunkMs * 2.5) logEvent('recording_gap', `${seg.kind}#${seg.idx} ${(gap / 1000).toFixed(1)}초`);
+  }
+  seg.lastChunkAt = now;
+  if (!CONFIG.uploadUrl) { seg.chunks.push(blob); return; }
+  try {
+    const fd = new FormData();
+    fd.append('session', state.sessionId); fd.append('kind', seg.kind);
+    fd.append('segment', seg.idx); fd.append('seq', seq);
+    fd.append('chunk', blob, `${seg.kind}-${seg.idx}-${seq}`);
+    const r = await fetch(CONFIG.uploadUrl, { method: 'POST', body: fd });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    // 업로드 실패분은 버리지 않고 로컬에 보관합니다.
+    state.uploadFailures++;
+    seg.chunks.push(blob);
+    logEvent('upload_failed', `${seg.kind}#${seg.idx} seq ${seq} ${e.message}`);
+  }
+}
+
+// ───────────── 끊김 처리 ─────────────
+let lostKind = null;
+function onTrackLost(kind) {
+  logEvent(kind === 'cam' ? 'camera_lost' : 'screen_share_stopped');
+  setBadge(kind === 'cam' ? 'camBadge' : 'scrBadge', '끊김', 'bad');
+  refreshStartButton();
+  if (!state.running) return;
+  lostKind = kind;
+  $('alarmText').textContent = kind === 'cam'
+    ? '카메라 연결이 끊겼습니다. 끊긴 시간은 기록됩니다.'
+    : '화면 공유가 중지되었습니다. 끊긴 시간은 기록됩니다.';
+  $('alarm').style.display = 'block';
+  document.title = '⚠ 감독 연결 끊김';
+}
+$('btnRecover').addEventListener('click', async () => {
+  const ok = lostKind === 'cam' ? await connectCamera() : await connectScreen();
+  if (ok) { $('alarm').style.display = 'none'; document.title = '● 녹화 중 — 시험 감독'; logEvent('recovered', lostKind); lostKind = null; }
+});
+
+// ───────────── 스마트폰 보조 기능 ─────────────
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  try { state.wakeLock = await navigator.wakeLock.request('screen'); }
+  catch (e) { logEvent('wakelock_failed', e.name); }
+}
+// 카메라 미리보기를 작은 떠 있는 창(PiP)으로 띄웁니다. 되는 기기에서는 탭이 뒤로 가도 녹화가 유지될 가능성이 높아집니다.
+async function tryPip() {
+  const v = $('camPreview');
+  try {
+    if (v.requestPictureInPicture) { await v.requestPictureInPicture(); logEvent('pip_started'); }
+    else if (v.webkitSetPresentationMode) { v.webkitSetPresentationMode('picture-in-picture'); logEvent('pip_started', 'webkit'); }
+    else logEvent('pip_unsupported');
+  } catch (e) { logEvent('pip_failed', e.name); }
+}
+
+// ───────────── 시작 / 종료 ─────────────
+function openLms() {
+  const w = window.open(CONFIG.lmsUrl, '_blank');
+  logEvent(w ? 'lms_opened' : 'lms_popup_blocked');
+  if (!w) alertInline('팝업이 차단되었습니다. 상단의 "LMS 다시 열기"를 누르세요.');
+}
+function alertInline(text) { $('sizes').textContent = text; }
+
+function start() {
+  state.sessionId = `${$('sid').value.trim()}-${Date.now()}`;
+  state.startedAt = Date.now();
+  state.running = true;
+  logEvent('exam_started', `${$('sid').value.trim()} ${$('sname').value.trim()} / ${navigator.userAgent}`);
+  startRecorder('cam', state.camStream);
+  if (MOBILE) { keepAwake(); tryPip(); }
+  else startRecorder('screen', state.scrStream);
+
+  // 백그라운드 탭에서도 계속 도는지 확인하기 위한 심박. 간격이 벌어지면 기록합니다.
+  let last = Date.now();
+  state.timers.push(setInterval(() => {
+    const now = Date.now(), gap = now - last; last = now;
+    state.beats.push(now);
+    if (gap > state.maxGapMs) state.maxGapMs = gap;
+    if (gap > CONFIG.heartbeatMs * 2.5) logEvent('heartbeat_gap', (gap / 1000).toFixed(1) + '초');
+  }, CONFIG.heartbeatMs));
+  state.timers.push(setInterval(() => {
+    $('elapsed').textContent = fmtDur(Date.now() - state.startedAt);
+    const sum = k => state.segments.filter(s => s.kind === k).reduce((a, s) => a + s.bytes, 0);
+    $('sizes').textContent = `카메라 ${fmtBytes(sum('cam'))} · 화면 ${fmtBytes(sum('screen'))}`;
+  }, 1000));
+
+  $('status').style.display = 'flex';
+  document.title = '● 녹화 중 — 시험 감독';
+  ['sid', 'sname', 'consent', 'btnCam', 'btnScr'].forEach(id => $(id).disabled = true);
+  refreshStartButton();
+  openLms();
+}
+
+function stopRecorder(rec) {
+  return new Promise(res => {
+    if (!rec || rec.state === 'inactive') return res();
+    rec.addEventListener('stop', () => setTimeout(res, 50), { once: true });
+    rec.stop();
+  });
+}
+
+async function finish() {
+  if (!state.running) return;
+  state.running = false;
+  logEvent('exam_finished');
+  await Promise.all(Object.values(state.recorders).map(stopRecorder));
+  state.timers.forEach(clearInterval);
+  [state.camStream, state.scrStream].forEach(s => s && s.getTracks().forEach(t => t.stop()));
+  $('status').style.display = 'none'; $('alarm').style.display = 'none';
+  document.title = '시험 종료 — 시험 감독';
+  renderResult();
+}
+
+function renderResult() {
+  const tbody = $('files'); tbody.innerHTML = '';
+  const addRow = (name, size, dur, blob) => {
+    const tr = document.createElement('tr');
+    [name, size, dur].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+    const td = document.createElement('td');
+    if (blob) { const a = document.createElement('a'); a.className = 'dl'; a.href = URL.createObjectURL(blob); a.download = name; a.textContent = '내려받기'; td.appendChild(a); }
+    else td.textContent = '서버 업로드됨';
+    tr.appendChild(td); tbody.appendChild(tr);
+  };
+  for (const seg of state.segments) {
+    const ext = seg.mime.includes('mp4') ? 'mp4' : 'webm';
+    const name = `${state.sessionId}_${seg.kind}_${seg.idx}.${ext}`;
+    const blob = seg.chunks.length ? new Blob(seg.chunks, { type: seg.mime }) : null;
+    addRow(name, fmtBytes(seg.bytes), fmtDur((seg.endedAt || Date.now()) - seg.startedAt), blob);
+  }
+  const total = Date.now() - state.startedAt;
+  const expected = Math.floor(total / CONFIG.heartbeatMs);
+  const report = {
+    session: state.sessionId, mode: MOBILE ? 'mobile-camera-only' : 'pc-camera-screen', student: { id: $('sid').value.trim(), name: $('sname').value.trim() },
+    startedAt: new Date(state.startedAt).toISOString(), durationMs: total,
+    heartbeat: { expected, received: state.beats.length, maxGapMs: state.maxGapMs },
+    maxChunkGapMs: state.maxChunkGapMs,
+    uploadFailures: state.uploadFailures,
+    segments: state.segments.map(({ kind, idx, mime, bytes, startedAt, endedAt }) => ({ kind, idx, mime, bytes, startedAt, endedAt })),
+    events: state.log,
+  };
+  addRow(`${state.sessionId}_log.json`, '', '', new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+  $('summary').textContent =
+    `총 ${fmtDur(total)} · 심박 ${state.beats.length}/${expected}회 수신 · 최대 간격 ${(state.maxGapMs / 1000).toFixed(1)}초 · 녹화 조각 최대 간격 ${(state.maxChunkGapMs / 1000).toFixed(1)}초(정상은 약 ${CONFIG.chunkMs / 1000}초)` +
+    (state.uploadFailures ? ` · 업로드 실패 ${state.uploadFailures}건(로컬 보관)` : '');
+  $('result').style.display = 'block';
+  $('result').scrollIntoView({ behavior: 'smooth' });
+}
+
+// ───────────── 연결 ─────────────
+$('btnCam').addEventListener('click', connectCamera);
+$('btnScr').addEventListener('click', connectScreen);
+$('btnStart').addEventListener('click', start);
+$('btnOpenLms').addEventListener('click', openLms);
+$('btnFinish').addEventListener('click', finish);
+document.addEventListener('visibilitychange', () => {
+  if (!state.running) return;
+  logEvent('proctor_tab_' + document.visibilityState);
+  if (MOBILE && document.visibilityState === 'visible') keepAwake();
+});
+window.addEventListener('beforeunload', e => { if (state.running) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('pagehide', () => { if (state.running) logEvent('proctor_tab_closed'); });
+
+if (!window.isSecureContext || !navigator.mediaDevices) {
+  $('camMsg').textContent = '카메라·화면 녹화는 HTTPS 또는 localhost에서만 동작합니다. 안내의 실행 방법대로 열어주세요.';
+  $('btnCam').disabled = true; $('btnScr').disabled = true;
+}
+if (MOBILE) {
+  $('btnScr').style.display = 'none';
+  $('screenPreview').style.display = 'none';
+  $('step3').querySelector('h2').childNodes[1].textContent = '화면 공유 (스마트폰은 생략)';
+  $('step3').querySelector('.hint').textContent = '스마트폰·태블릿은 화면 공유를 지원하지 않아 카메라만 녹화합니다.';
+  setBadge('scrBadge', '해당 없음');
+  document.querySelector('.lead').textContent = '카메라를 녹화한 상태에서 LMS를 새 탭으로 열어 응시합니다. 이 탭은 시험이 끝날 때까지 닫지 마세요.';
+}
+logEvent('page_loaded', (MOBILE ? '스마트폰 모드 / ' : 'PC 모드 / ') + (pickMime() || 'MediaRecorder 미지원'));
+refreshStartButton();
+</script>
+</body>
+</html>
